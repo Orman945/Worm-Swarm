@@ -89,10 +89,11 @@
       }
       return c;
     }
-    field(x, y) {
+    field(x, y, optional) {
       const c = this.nearestOpen(this.idx(x, y));
       let f = this.cache.get(c);
       if (f) { this.cache.delete(c); this.cache.set(c, f); return f; }
+      if (optional) { if (this.budget <= 0) return null; this.budget--; }
       f = this.build(c);
       this.cache.set(c, f);
       if (this.cache.size > 64) this.cache.delete(this.cache.keys().next().value);
@@ -157,8 +158,36 @@
     // Line of sight across the obstacle grid (ground units).
     los(x0, y0, x1, y1) {
       const dx = x1 - x0, dy = y1 - y0, d = Math.hypot(dx, dy), step = this.cell * 0.5, n = Math.ceil(d / step);
-      for (let k = 1; k < n; k++) { const t = k / n; if (this.block[this.idx(x0 + dx * t, y0 + dy * t)]) return false; }
+      const c0 = this.idx(x0, y0);
+      for (let k = 1; k < n; k++) { const t = k / n; const c = this.idx(x0 + dx * t, y0 + dy * t); if (c !== c0 && this.block[c]) return false; }
       return true;
+    }
+    // Follows the flow field a few cells ahead and returns the farthest cell centre the unit can see,
+    // so units walk in straight segments instead of zig-zagging cell by cell.
+    lookahead(f, x, y, out) {
+      const cols = this.cols, rows = this.rows, block = this.block, dist = f.dist, cell = this.cell;
+      let c = this.idx(x, y), found = false;
+      for (let step = 0; step < 14; step++) {
+        if (c === f.target) break;
+        const cx = c % cols, cy = (c / cols) | 0;
+        let best = block[c] ? Infinity : dist[c], bn = -1;
+        for (let dy = -1; dy <= 1; dy++)
+          for (let dx = -1; dx <= 1; dx++) {
+            if (!dx && !dy) continue;
+            const nx = cx + dx, ny = cy + dy;
+            if (nx < 0 || ny < 0 || nx >= cols || ny >= rows) continue;
+            const nk = ny * cols + nx;
+            if (block[nk]) continue;
+            if (dx && dy && (block[cy * cols + nx] || block[ny * cols + cx])) continue;
+            if (dist[nk] < best) { best = dist[nk]; bn = nk; }
+          }
+        if (bn < 0) break;
+        c = bn;
+        const px = ((c % cols) + 0.5) * cell, py = (((c / cols) | 0) + 0.5) * cell;
+        if (step > 0 && !this.los(x, y, px, py)) break;
+        out.x = px; out.y = py; found = true;
+      }
+      return found;
     }
     // Writes a unit direction into out; returns false if already at the target cell.
     dir(f, x, y, out) {
@@ -349,7 +378,7 @@
       const want = Math.sqrt(rsum) * 2.1 + 10;
       const k = spread > want ? want / spread : 1;
       for (const u of us) {
-        u.order = o; u.stuck = 0; u.losT = 0;
+        u.order = o; u.stuck = 0; u.losT = 0; u.wpx = undefined;
         if (kind === 'move') u.target = null;
         u.gx = Math.max(u.r, Math.min(W.w - u.r, x + (u.x - cx) * k));
         u.gy = Math.max(u.r, Math.min(W.h - u.r, y + (u.y - cy) * k));
@@ -440,6 +469,26 @@
       return false;
     }
 
+    // Ground steering: straight at the goal when it is visible, otherwise toward a look-ahead
+    // waypoint on the flow field. Result goes into DIR; returns false to mean "go straight".
+    function steer(u, gx, gy, field, dt) {
+      u.losT -= dt;
+      const moved = u.wpx === undefined || Math.hypot(u.wpx - u.x, u.wpy - u.y) < 24;
+      if (u.losT > 0 && !moved && u.wpGoalX === gx && u.wpGoalY === gy) {
+        if (u.wpx === null) return false;
+      } else {
+        u.losT = 0.35 + W.rnd() * 0.3;
+        u.wpGoalX = gx; u.wpGoalY = gy;
+        if (W.grid.los(u.x, u.y, gx, gy)) { u.wpx = null; return false; }
+        const f = field || W.grid.field(gx, gy, true);
+        if (!f || !W.grid.lookahead(f, u.x, u.y, DIR)) { u.wpx = null; return false; }
+        u.wpx = DIR.x; u.wpy = DIR.y;
+      }
+      const ex = u.wpx - u.x, ey = u.wpy - u.y, l = Math.hypot(ex, ey) || 1;
+      DIR.x = ex / l; DIR.y = ey / l;
+      return true;
+    }
+
     // ---------- tick ----------
     W.tick = function (dt) {
       if (W.result) return;
@@ -457,6 +506,7 @@
       }
 
       W.hash.build(units);
+      W.grid.budget = 3; // max new flow fields per tick (keeps big fights smooth)
       const cfg = C.combat;
 
       for (let i = 0; i < units.length; i++) {
@@ -514,7 +564,12 @@
           if (u.retT <= 0) {
             u.retT = cfg.retargetSec * (0.7 + W.rnd() * 0.6);
             const nt = acquire(u);
-            if (nt) t = u.target = nt;
+            // Keep the current target unless the new one is clearly closer (stops units dithering between targets).
+            if (nt && t && nt !== t && t.alive && !t.isNest) {
+              const dc = (t.x - u.x) ** 2 + (t.y - u.y) ** 2, dn = (nt.x - u.x) ** 2 + (nt.y - u.y) ** 2;
+              const reachT = ((def.range || cfg.meleeReach) + u.r + t.r) ** 2;
+              if (dc <= reachT * 1.2 || dn > dc * 0.6) { /* keep */ } else t = u.target = nt;
+            } else if (nt) t = u.target = nt;
             else if (t && Math.hypot(t.x - u.x, t.y - u.y) > cfg.aggroRadius * 1.5) t = u.target = null;
           }
         }
@@ -529,27 +584,21 @@
             if (u.cd <= 0) { u.cd = def.cd; attack(u, t); }
           } else {
             moving = true;
-            if (!def.air && d >= cfg.chaseDirectDist) {
-              u.losT -= dt;
-              if (!(u.losT > 0)) { u.losT = 0.4 + W.rnd() * 0.3; u.los = W.grid.los(u.x, u.y, t.x, t.y); }
-            }
-            if (def.air || d < cfg.chaseDirectDist || u.los) { mx = dx / d; my = dy / d; }
-            else if (W.grid.dir(W.grid.field(t.x, t.y), u.x, u.y, DIR)) { mx = DIR.x; my = DIR.y; }
+            if (def.air || d < cfg.chaseDirectDist) { mx = dx / d; my = dy / d; }
+            else if (steer(u, t.x, t.y, null, dt)) { mx = DIR.x; my = DIR.y; }
             else { mx = dx / d; my = dy / d; }
           }
         } else if (o.kind === 'move' || o.kind === 'amove') {
           if (u.gx === undefined) { u.gx = o.x; u.gy = o.y; }
           const dx = u.gx - u.x, dy = u.gy - u.y, d = Math.hypot(dx, dy) || 1;
-          if (d < Math.max(8, u.r * 1.5)) {
-            u.order = { kind: 'idle' };
+          // Close to its spot but jostled by neighbours: settle instead of circling around it.
+          if (d < u.r * 3 + 14) u.near = (u.near || 0) + dt; else u.near = 0;
+          if (d < Math.max(8, u.r * 1.5) || u.near > 0.4) {
+            u.order = { kind: 'idle' }; u.near = 0;
           } else {
             moving = true;
-            if (!def.air && d > 60) {
-              u.losT -= dt;
-              if (!(u.losT > 0)) { u.losT = 0.4 + W.rnd() * 0.3; u.los = W.grid.los(u.x, u.y, u.gx, u.gy); }
-            }
-            if (def.air || d <= 60 || u.los) { mx = dx / d; my = dy / d; }
-            else if (W.grid.dir(o.field, u.x, u.y, DIR)) { mx = DIR.x; my = DIR.y; }
+            if (def.air || d <= 60) { mx = dx / d; my = dy / d; }
+            else if (steer(u, u.gx, u.gy, o.field, dt)) { mx = DIR.x; my = DIR.y; }
             else { mx = dx / d; my = dy / d; }
             // Crowded at the destination: count as arrived.
             if (Math.hypot(o.x - u.x, o.y - u.y) < o.arrive * 2.5) {

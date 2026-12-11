@@ -29,6 +29,7 @@
       disabled: !!opts.disabled,
     };
     W.focus[team] = !!tier.focus;
+    AI.bias = W.mounds.map(() => 0.75 + W.rnd() * 0.5);
 
     function pickNext() {
       let tot = 0;
@@ -108,19 +109,28 @@
         }
       }
 
-      // Mounds
+      // Mounds: grab every mound over time, not just the closest one.
       if (tier.mounds > 0) {
         AI.moundT -= dt;
         if (AI.moundT <= 0) {
-          AI.moundT = 6;
-          const sorted = W.mounds.slice().sort((a, b) => Math.hypot(a.x - me.x, a.y - me.y) - Math.hypot(b.x - me.x, b.y - me.y)).slice(0, tier.mounds);
-          for (const m of sorted) {
-            const guards = all.filter((u) => u.task === 'mound' && u.moundId === m.id);
+          AI.moundT = 5;
+          const guardsOf = (m) => all.filter((u) => u.task === 'mound' && u.moundId === m.id);
+          let active = W.mounds.filter((m) => guardsOf(m).length > 0).length;
+          // Not-mine first (enemy-held, then neutral), then closest (with a per-game random bias so routes vary).
+          const order = W.mounds.slice().sort((a, b) => {
+            const pa = a.owner === team ? 2 : a.owner === -1 ? 1 : 0, pb = b.owner === team ? 2 : b.owner === -1 ? 1 : 0;
+            if (pa !== pb) return pa - pb;
+            return Math.hypot(a.x - me.x, a.y - me.y) * AI.bias[a.id] - Math.hypot(b.x - me.x, b.y - me.y) * AI.bias[b.id];
+          });
+          for (const m of order) {
+            const guards = guardsOf(m);
             if (m.owner === team && guards.length >= 2) continue;
+            if (!guards.length && active >= tier.mounds) continue;
             const need = C.ai.moundSquad - guards.length;
             if (need <= 0) continue;
             const home = all.filter((u) => u.task === 'home' && !u.def.air).slice(0, need);
-            if (t < C.ai.graceSec * 0.5 && home.length < 3) continue;
+            if (home.length < Math.min(3, need)) continue;
+            if (!guards.length) active++;
             home.forEach((u) => { u.task = 'mound'; u.moundId = m.id; });
             sendGroup(home, 'amove', m.x, m.y);
           }
@@ -166,12 +176,13 @@
         if (ready || overflow) {
           AI.waveT = 0;
           AI.wavesSent++;
-          // Tacticians sometimes hit a player-held mound instead of the nest.
+          // Vary the attack route: some waves hit a player-held mound or sweep through a mound first,
+          // so every part of the map sees action.
           let tx = foe.x, ty = foe.y;
-          if (tier.mounds >= 2 && W.rnd() < 0.35) {
-            const held = W.mounds.filter((m) => m.owner === 1 - team);
-            if (held.length) { const m = held[(W.rnd() * held.length) | 0]; tx = m.x; ty = m.y; }
-          }
+          const held = W.mounds.filter((m) => m.owner === 1 - team);
+          const r = W.rnd();
+          if (held.length && r < 0.4) { const m = held[(W.rnd() * held.length) | 0]; tx = m.x; ty = m.y; }
+          else if (W.mounds.length > 1 && r < 0.7) { const m = W.mounds[AI.wavesSent % W.mounds.length]; tx = m.x; ty = m.y; }
           home.forEach((u) => (u.task = 'wave'));
           sendGroup(home, 'amove', tx, ty);
           AI.state = 'wave';

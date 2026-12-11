@@ -43,7 +43,7 @@
     const ground = WS.buildGround(W);
     const mini = $('minimap');
     game = {
-      i, W, ai, ground, miniBg: WS.buildMiniBg(W, ground, mini.width, mini.height),
+      i, W, ai, ground, miniBg: WS.buildMiniBg(W, ground, mini.width, mini.height), gfxCheckT: 0,
       cam: { x: 0, y: 0, zoom: 1.05 }, sel: [], acc: 0, markers: [], hover: null, box: null,
       paused: false, ended: false, simMs: 0, fps: 60, lastAlert: {}, lastAiState: 'build', showRally: false,
       tutorial: !!tutorial, tf: {}, tut: -1, flag: null,
@@ -146,7 +146,6 @@
     const color = kind === 'attack' ? '#ff5a4a' : kind === 'amove' ? '#ffb347' : '#7dff8a';
     game.markers.push({ x: target ? target.x : wx, y: target ? target.y : wy, t: 0, color });
     kind === 'move' ? WS.sfx.move() : WS.sfx.attack();
-    WS.log('command', { kind, n: sel.length, t: Math.round(game.W.time) });
     game.tf['cmd_' + kind] = true;
   }
   function setMode(m) {
@@ -659,6 +658,37 @@
   $('btnExport').onclick = () => WS.exportLog();
   $('ver').textContent = C.version;
 
+  // ---------- Graphics watchdog ----------
+  // Browsers can silently drop the contents of off-screen canvases (GPU memory pressure, driver reset,
+  // tab switching). Then the ground and minimap vanish. Detect it and rebuild them.
+  function canvasLost(c) {
+    const x = c.getContext('2d');
+    if (x.isContextLost && x.isContextLost()) return true;
+    if (c._lost) return true;
+    // Sample one pixel: the ground is never fully transparent.
+    try { return x.getImageData((c.width / 3) | 0, (c.height / 3) | 0, 1, 1).data[3] === 0; } catch (e) { return false; }
+  }
+  function watchCanvas(c) {
+    c.addEventListener('contextlost', () => (c._lost = true));
+    c.addEventListener('contextrestored', () => (c._lost = true));
+  }
+  function rebuildGfx(reason) {
+    const mini = $('minimap');
+    game.ground = WS.buildGround(game.W);
+    game.miniBg = WS.buildMiniBg(game.W, game.ground, mini.width, mini.height);
+    watchCanvas(game.ground); watchCanvas(game.miniBg);
+    WS.log('gfx_rebuild', { reason, level: game.i + 1, t: Math.round(game.W.time) });
+  }
+  function gfxWatchdog(dt) {
+    if (!game.ground._watched) { watchCanvas(game.ground); watchCanvas(game.miniBg); game.ground._watched = true; }
+    game.gfxCheckT -= dt;
+    if (game.gfxCheckT > 0) return;
+    game.gfxCheckT = 2;
+    if (canvasLost(game.ground) || canvasLost(game.miniBg)) rebuildGfx('lost');
+  }
+  cv.addEventListener('contextrestored', () => { if (game) rebuildGfx('restored'); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && game) game.gfxCheckT = 0; });
+
   // ---------- Loop ----------
   const STEP = 1 / C.simHz;
   let last = performance.now(), fpsAcc = 0, fpsN = 0, dbgT = 0;
@@ -688,6 +718,7 @@
         WS.drawMinimap(mm.getContext('2d'), W, game.miniBg, game.cam, view);
         updateHud();
         updateTutorial();
+        gfxWatchdog(dt);
         fpsAcc += dt; fpsN++;
         if (fpsAcc >= 0.5) { game.fps = fpsN / fpsAcc; fpsAcc = 0; fpsN = 0; }
         if (DEBUG && (dbgT += dt) > 0.25) {
