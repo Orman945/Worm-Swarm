@@ -34,7 +34,13 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 #timer { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
 #topright { display: flex; gap: 6px; padding: 6px; }
 #topright button { padding: 4px 12px; font-size: 16px; }
-#hint { position: absolute; top: 76px; left: 50%; transform: translateX(-50%); background: rgba(255, 236, 170, .95); color: #3a2614; padding: 10px 18px; border-radius: 12px; font-weight: 600; box-shadow: 0 4px 14px rgba(0,0,0,.35); pointer-events: none; max-width: 640px; text-align: center; }
+#tutbox { position: absolute; top: 76px; left: 50%; transform: translateX(-50%); width: min(620px, 60vw); padding: 10px 16px 12px; background: rgba(255, 236, 170, .96); color: #3a2614; border-color: #ffd890; }
+#tutbox.done { animation: pop .3s ease-out; }
+#tutbox .tuthead { display: flex; justify-content: space-between; align-items: center; font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: .5px; color: #8a5a2a; margin-bottom: 4px; }
+#tutbox .link { color: #8a5a2a; font-size: 12px; }
+#tutText { font-size: 17px; font-weight: 600; line-height: 1.35; }
+.pulse { animation: pulse 1s ease-in-out infinite !important; border-color: #ffd34d !important; }
+@keyframes pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(255, 211, 77, .9); } 50% { box-shadow: 0 0 0 8px rgba(255, 211, 77, 0); } }
 #alerts { position: absolute; top: 130px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: 6px; align-items: center; pointer-events: none; }
 .alert { background: rgba(120, 30, 25, .92); border: 2px solid #e8534a; padding: 6px 16px; border-radius: 10px; font-weight: 700; animation: pop .25s ease-out; }
 .alert.good { background: rgba(30, 90, 40, .92); border-color: #58d36a; }

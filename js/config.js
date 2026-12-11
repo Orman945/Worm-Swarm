@@ -3,7 +3,7 @@
   const WS = (G.WS = G.WS || {});
 
   WS.CONFIG = {
-    version: '0.1.0',
+    version: '0.1.1',
     simHz: 30,
     maxTicksPerFrame: 5,
     popCap: 400,

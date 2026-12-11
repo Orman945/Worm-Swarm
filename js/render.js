@@ -333,6 +333,15 @@
     // Nests
     for (const n of W.nests) drawNest(g, n, W.lvl.faction, now);
 
+    // Tutorial goal flag
+    if (ui.flag) {
+      const f = ui.flag, k = (now * 1.5) % 1;
+      g.strokeStyle = 'rgba(255,211,77,' + (1 - k) + ')'; g.lineWidth = 4;
+      g.beginPath(); g.arc(f.x, f.y, 40 + k * 90, 0, 6.283); g.stroke();
+      g.strokeStyle = '#3a2614'; g.lineWidth = 3; g.beginPath(); g.moveTo(f.x, f.y); g.lineTo(f.x, f.y - 60); g.stroke();
+      g.fillStyle = '#ffd34d'; g.beginPath(); g.moveTo(f.x, f.y - 60); g.lineTo(f.x + 36, f.y - 50); g.lineTo(f.x, f.y - 40); g.fill();
+    }
+
     // Rally flag
     if (ui.showRally) {
       g.strokeStyle = '#eee'; g.lineWidth = 2; g.beginPath(); g.moveTo(W.rally.x, W.rally.y); g.lineTo(W.rally.x, W.rally.y - 34); g.stroke();

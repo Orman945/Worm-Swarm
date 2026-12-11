@@ -29,7 +29,9 @@ No build step. Serve the folder and open `index.html`:
 ```
 python3 -m http.server 8000
 ```
-Dev flags: `?debug=1` (fps/sim overlay, K = +1000 dirt, F2 = nearly kill the enemy nest), `?stress=1` (400 vs 200 units), `?level=N`, `?unlockall=1`.
+First-time players get an interactive 16-step training battle (replay it from Settings).
+
+Dev flags: `?tutorial=1`, `?debug=1` (fps/sim overlay, K = +1000 dirt, F2 = nearly kill the enemy nest), `?stress=1` (400 vs 200 units), `?level=N`, `?unlockall=1`.
 
 Balance check without a browser (bot plays every level): `node tools/sim.js [runs] [playerTier] [stars]` (set `UP=1` to give the bot Colony upgrades).
 
