@@ -3,7 +3,7 @@
   const WS = (G.WS = G.WS || {});
 
   WS.CONFIG = {
-    version: '0.1.1',
+    version: '0.1.2',
     simHz: 30,
     maxTicksPerFrame: 5,
     popCap: 400,
@@ -109,8 +109,8 @@
       buyEverySec: 0.5,
       tiers: [
         { name: 'Spammer',   waves: false, mounds: 0, defend: false, retreatHpPct: 0,   counter: false, focus: false },
-        { name: 'Waver',     waves: true,  mounds: 1, defend: false, retreatHpPct: 0,   counter: false, focus: false },
-        { name: 'Tactician', waves: true,  mounds: 2, defend: true,  retreatHpPct: 0.3, counter: false, focus: false },
+        { name: 'Waver',     waves: true,  mounds: 2, defend: false, retreatHpPct: 0,   counter: false, focus: false },
+        { name: 'Tactician', waves: true,  mounds: 3, defend: true,  retreatHpPct: 0.3, counter: false, focus: false },
         { name: 'Counter',   waves: true,  mounds: 3, defend: true,  retreatHpPct: 0.3, counter: true,  focus: true, counterEverySec: 15 },
       ],
       defendRadius: 800,
@@ -159,6 +159,6 @@
     },
 
     fx: { maxSplats: 260, maxFloats: 50, maxParticles: 400 },
-    analyticsCap: 5000,
+    analyticsCap: 3000,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

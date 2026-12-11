@@ -29,7 +29,8 @@
     const C = WS.CONFIG, s = C.world.groundScale, lvl = W.lvl;
     const cv = document.createElement('canvas');
     cv.width = Math.ceil(W.w * s); cv.height = Math.ceil(W.h * s);
-    const g = cv.getContext('2d');
+    // CPU-backed canvas: browsers don't drop its pixels when GPU memory runs low.
+    const g = cv.getContext('2d', { willReadFrequently: true });
     const rnd = WS.rng(lvl.seed + 3);
     const theme = { ants: ['#8a6a43', '#a5824f'], spiders: ['#5f5747', '#77705c'], beetles: ['#6f7a45', '#87914f'], wasps: ['#9a7a3c', '#b8964a'], mixed: ['#7c6646', '#94805a'] }[lvl.faction];
     g.fillStyle = theme[0];
@@ -292,6 +293,7 @@
     // Ground (only the visible part)
     const s = WS.CONFIG.world.groundScale, gr = ui.ground;
     const sx = Math.max(0, x0 * s), sy = Math.max(0, y0 * s), sw = Math.min(gr.width - sx, vw * s + 2), sh = Math.min(gr.height - sy, vh * s + 2);
+    g.fillStyle = '#7c6646'; g.fillRect(0, 0, W.w, W.h);
     if (sw > 0 && sh > 0) g.drawImage(gr, sx, sy, sw, sh, sx / s, sy / s, sw / s, sh / s);
 
     // Webs
@@ -433,7 +435,7 @@
   WS.buildMiniBg = function (W, ground, mw, mh) {
     const cv = document.createElement('canvas');
     cv.width = mw; cv.height = mh;
-    const g = cv.getContext('2d');
+    const g = cv.getContext('2d', { willReadFrequently: true });
     g.drawImage(ground, 0, 0, mw, mh);
     g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(0, 0, mw, mh);
     return cv;
@@ -441,6 +443,8 @@
 
   WS.drawMinimap = function (g, W, bg, cam, view) {
     const mw = g.canvas.width, mh = g.canvas.height, sx = mw / W.w, sy = mh / W.h;
+    g.globalAlpha = 1;
+    g.fillStyle = '#4a3a26'; g.fillRect(0, 0, mw, mh); // clear, so nothing smears if the background image is ever lost
     g.drawImage(bg, 0, 0);
     for (const wb of W.webs) { g.fillStyle = 'rgba(240,240,250,0.25)'; g.beginPath(); g.arc(wb.x * sx, wb.y * sy, Math.max(2, wb.r * sx), 0, 6.283); g.fill(); }
     for (const m of W.mounds) { g.fillStyle = m.owner === 0 ? '#58d36a' : m.owner === 1 ? '#e8534a' : '#ffe08a'; g.fillRect(m.x * sx - 3, m.y * sy - 3, 6, 6); }
