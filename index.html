@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Worm Swarm · OYO Studios</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Worm Swarm: a live mouse-driven strategy game. Summon hundreds of worms and crush the bug kingdoms, one level at a time.">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <canvas id="game"></canvas>
+
+  <!-- Battle HUD -->
+  <div id="hud" class="hidden">
+    <div id="topbar">
+      <div class="panel" id="eco">
+        <div class="dirt"><span class="ico dirt-ico"></span><b id="dirt">0</b><small id="income">+6/s</small></div>
+        <div class="pop">Worms <b id="pop">0</b><small id="popcap">/400</small></div>
+      </div>
+      <div class="panel" id="center">
+        <div class="nb you"><label>Your nest</label><div class="bar"><i id="nestYou"></i></div></div>
+        <div class="mid"><div id="lvlname">Level 1</div><div id="timer">0:00</div></div>
+        <div class="nb foe"><label id="foeName">Enemy nest</label><div class="bar"><i id="nestFoe"></i></div></div>
+      </div>
+      <div class="panel" id="topright">
+        <button id="btnMute" title="Mute (M)">♪</button>
+        <button id="btnPause" title="Pause (Esc)">❚❚</button>
+      </div>
+    </div>
+    <div id="hint" class="hidden"></div>
+    <div id="alerts"></div>
+    <div id="miniwrap" class="panel"><canvas id="minimap" width="260" height="174"></canvas></div>
+    <div id="summonbar"></div>
+    <div id="selpanel" class="panel">
+      <div id="selinfo"><span class="muted">No worms selected</span></div>
+      <div class="btns">
+        <button id="btnAll" title="Select your whole army (Ctrl+A)">Select army</button>
+        <button id="btnAmove" title="Attack-move: click the map, units fight everything on the way (or Ctrl + right-click)">Attack-move</button>
+        <button id="btnStop" title="Stop">Stop</button>
+        <button id="btnRally" title="Set where new worms gather">Rally point</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Screens -->
+  <div id="screen-title" class="screen">
+    <div class="title-card">
+      <div class="logo"><span class="w1">WORM</span><span class="w2">SWARM</span></div>
+      <p class="tag">Summon hundreds of worms. Crush the bug kingdoms.</p>
+      <div class="menu">
+        <button id="btnPlay" class="big">Play</button>
+        <button id="btnColony">Colony <small id="ptsBadge"></small></button>
+        <button id="btnHow">How to play</button>
+        <button id="btnSettings">Settings</button>
+      </div>
+      <div class="foot"><span>OYO Studios · v<span id="ver"></span></span><button id="btnExport" class="link">Export playtest log</button></div>
+    </div>
+  </div>
+
+  <div id="screen-levels" class="screen hidden">
+    <div class="sheet wide">
+      <div class="sheet-head"><h2>Choose a level</h2><div class="stars-total" id="starsTotal"></div><button class="back">Back</button></div>
+      <div id="worlds"></div>
+    </div>
+  </div>
+
+  <div id="screen-brief" class="screen hidden dim">
+    <div class="sheet">
+      <h2 id="briefTitle"></h2>
+      <p id="briefTip" class="tip"></p>
+      <div id="briefEnemies" class="enemies"></div>
+      <ul id="briefFacts" class="facts"></ul>
+      <div class="row"><button id="briefStart" class="big">Start battle</button><button class="back">Back</button></div>
+    </div>
+  </div>
+
+  <div id="screen-how" class="screen hidden dim">
+    <div class="sheet">
+      <h2>How to play</h2>
+      <div class="how">
+        <div><b>Left-drag</b> a box to select worms. Click one worm to select it, double-click to select all of that type. <b>Shift</b> adds to the selection.</div>
+        <div><b>Right-click</b> the ground to move. <b>Right-click an enemy</b> or their nest to attack it.</div>
+        <div><b>Ctrl + right-click</b> (or the Attack-move button) to move and fight everything on the way.</div>
+        <div><b>1–5</b> or the cards at the bottom summon worms. Each costs dirt. Dirt flows in by itself, faster for every <b>Dirt Mound</b> you hold.</div>
+        <div>Move the camera with the <b>mouse at the screen edge</b>, <b>WASD / arrows</b>, the <b>mouse wheel</b> to zoom, or click the <b>minimap</b>. Space jumps to your nest.</div>
+        <div><b>Destroy the enemy nest</b> to win. Win fast and keep your nest healthy for 3 stars. Stars unlock new worms and Colony upgrades.</div>
+      </div>
+      <div class="row"><button class="back big">Got it</button></div>
+    </div>
+  </div>
+
+  <div id="screen-colony" class="screen hidden">
+    <div class="sheet wide">
+      <div class="sheet-head"><h2>Colony</h2><div class="stars-total" id="colonyPts"></div><button class="back">Back</button></div>
+      <p class="muted">Every star you earn gives 1 upgrade point. Upgrades are permanent and you can reset them for free.</p>
+      <div id="upgrades"></div>
+      <h3>Worms</h3>
+      <div id="unlocks" class="unlocks"></div>
+      <div class="row"><button id="btnRespec">Reset upgrades</button></div>
+    </div>
+  </div>
+
+  <div id="screen-settings" class="screen hidden dim">
+    <div class="sheet">
+      <h2>Settings</h2>
+      <label class="set">Volume <input type="range" id="setVol" min="0" max="1" step="0.05"></label>
+      <label class="set"><input type="checkbox" id="setEdge"> Move the camera when the mouse touches the screen edge</label>
+      <div class="row"><button id="btnReset" class="danger">Reset all progress</button><button class="back big">Done</button></div>
+    </div>
+  </div>
+
+  <div id="screen-pause" class="screen hidden dim">
+    <div class="sheet small">
+      <h2>Paused</h2>
+      <div class="menu">
+        <button id="btnResume" class="big">Resume</button>
+        <button id="btnRestart">Restart level</button>
+        <button id="btnPauseHow">How to play</button>
+        <button id="btnQuit">Quit to levels</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="screen-results" class="screen hidden dim">
+    <div class="sheet">
+      <h2 id="resTitle"></h2>
+      <div id="resStars" class="bigstars"></div>
+      <ul id="resStarRules" class="facts"></ul>
+      <div id="resStats" class="stats"></div>
+      <div id="resUnlock" class="unlock hidden"></div>
+      <div class="row"><button id="resNext" class="big">Next level</button><button id="resRetry">Retry</button><button id="resColony">Colony</button><button id="resLevels">Levels</button></div>
+    </div>
+  </div>
+
+  <div id="debug" class="hidden"></div>
+  <div id="tooSmall"><div><b>Worm Swarm</b> is a desktop game.<br>Please play it on a computer with a mouse (window at least 900 px wide).</div></div>
+
+  <script src="js/config.js"></script>
+  <script src="js/levels.js"></script>
+  <script src="js/world.js"></script>
+  <script src="js/ai.js"></script>
+  <script src="js/render.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/analytics.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>
