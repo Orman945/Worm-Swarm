@@ -8,7 +8,7 @@
 
   // ---------- Save ----------
   const SAVE_KEY = 'wormswarm.save.v1';
-  const fresh = () => ({ version: 1, stars: {}, best: {}, upgrades: {}, settings: { volume: 0.7, edgeScroll: true, muted: false }, stats: { played: 0, won: 0 }, tut: 0, seenHow: false });
+  const fresh = () => ({ version: 1, stars: {}, best: {}, upgrades: {}, settings: { volume: 0.7, edgeScroll: true, muted: false }, stats: { played: 0, won: 0 }, tutDone: false });
   let save;
   try { save = Object.assign(fresh(), JSON.parse(localStorage.getItem(SAVE_KEY) || '{}')); } catch (e) { save = fresh(); }
   const persist = () => { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) {} };
@@ -36,25 +36,28 @@
   const keys = {};
   let mode = null; // 'amove' | 'rally'
 
-  function startLevel(i) {
+  function startLevel(i, tutorial) {
     hideAll();
-    const W = WS.createWorld(i, { unlocked: unlockedUnits(), upgrades: save.upgrades, empty: STRESS });
-    const ai = WS.createAI(W, 1, W.L.ai, { disabled: STRESS });
+    const W = WS.createWorld(i, { unlocked: tutorial ? ['wriggler', 'spitter'] : unlockedUnits(), upgrades: tutorial ? {} : save.upgrades, empty: STRESS || tutorial });
+    const ai = WS.createAI(W, 1, W.L.ai, { disabled: STRESS || tutorial });
     const ground = WS.buildGround(W);
     const mini = $('minimap');
     game = {
       i, W, ai, ground, miniBg: WS.buildMiniBg(W, ground, mini.width, mini.height),
       cam: { x: 0, y: 0, zoom: 1.05 }, sel: [], acc: 0, markers: [], hover: null, box: null,
-      paused: false, ended: false, simMs: 0, fps: 60, lastAlert: {}, tutT: 0, lastAiState: 'build', showRally: false,
+      paused: false, ended: false, simMs: 0, fps: 60, lastAlert: {}, lastAiState: 'build', showRally: false,
+      tutorial: !!tutorial, tf: {}, tut: -1, flag: null,
     };
     const pn = W.nests[0];
     centerOn(pn.x + 300, pn.y - 200);
     $('hud').classList.remove('hidden');
-    $('lvlname').textContent = 'Level ' + (i + 1) + ' · ' + WS.factionInfo(W.lvl.faction).world;
+    $('lvlname').textContent = tutorial ? 'Training' : 'Level ' + (i + 1) + ' · ' + WS.factionInfo(W.lvl.faction).world;
     $('foeName').textContent = W.boss ? W.boss.name : WS.factionInfo(W.lvl.faction).name + ' nest';
     buildSummonBar();
     updateSel();
     setMode(null);
+    $('tutbox').classList.add('hidden');
+    if (tutorial) { setupTutorial(W); return; }
     save.stats.played++; persist();
     WS.log('level_start', { level: i + 1, upgrades: save.upgrades, unlocked: W.unlocked, stars: totalStars() });
     if (STRESS) setupStress(W);
@@ -87,6 +90,7 @@
   function zoomAt(sx, sy, dz) {
     const c = game.cam, before = toWorld(sx, sy);
     c.zoom = Math.max(C.camera.zoomMin, Math.min(C.camera.zoomMax, c.zoom * (1 + dz)));
+    game.tf.zoom = true;
     c.x = before.x - sx / c.zoom; c.y = before.y - sy / c.zoom;
     clampCam();
   }
@@ -113,7 +117,6 @@
     game.sel = [...set];
     if (game.sel.length) WS.sfx.select();
     updateSel();
-    if (save.tut === 0 && game.sel.length) advanceTut();
   }
   function pickUnit(wx, wy, team) {
     const W = game.W, buf = [];
@@ -144,8 +147,7 @@
     game.markers.push({ x: target ? target.x : wx, y: target ? target.y : wy, t: 0, color });
     kind === 'move' ? WS.sfx.move() : WS.sfx.attack();
     WS.log('command', { kind, n: sel.length, t: Math.round(game.W.time) });
-    if (save.tut === 1 && kind === 'move') advanceTut();
-    if (save.tut === 3 && kind !== 'move') advanceTut();
+    game.tf['cmd_' + kind] = true;
   }
   function setMode(m) {
     mode = m;
@@ -177,7 +179,7 @@
     }
     if (e.button === 0) {
       if (mode === 'amove') { const t = pickEnemy(w.x, w.y); t ? order('attack', w.x, w.y, t) : order('amove', w.x, w.y); if (!e.shiftKey) setMode(null); return; }
-      if (mode === 'rally') { game.W.rally = { x: w.x, y: w.y }; game.markers.push({ x: w.x, y: w.y, t: 0, color: '#7dff8a' }); setMode(null); return; }
+      if (mode === 'rally') { game.W.rally = { x: w.x, y: w.y }; game.tf.rally = true; game.markers.push({ x: w.x, y: w.y, t: 0, color: '#7dff8a' }); setMode(null); return; }
       mouse.down = true; mouse.sx = e.clientX; mouse.sy = e.clientY;
       game.box = null;
     }
@@ -200,6 +202,7 @@
       const b = game.box, a = toWorld(Math.min(b.x0, b.x1), Math.min(b.y0, b.y1)), z = toWorld(Math.max(b.x0, b.x1), Math.max(b.y0, b.y1));
       const list = game.W.units.filter((u) => u.team === 0 && u.alive && u.x + u.r >= a.x && u.x - u.r <= z.x && u.y + u.r >= a.y && u.y - u.r <= z.y);
       game.box = null;
+      if (list.length) game.tf.box = true;
       if (list.length || !e.shiftKey) setSelection(list, e.shiftKey);
       return;
     }
@@ -210,9 +213,10 @@
       // Double-click: everything of this type on screen.
       const c = game.cam, x1 = c.x + view.w / c.zoom, y1 = c.y + view.h / c.zoom;
       setSelection(game.W.units.filter((v) => v.team === 0 && v.alive && v.type === u.type && v.x >= c.x && v.x <= x1 && v.y >= c.y && v.y <= y1), e.shiftKey);
+      if (game.sel.length > 1) game.tf.dbl = true;
     } else if (u) {
       if (e.shiftKey && u.selected) { u.selected = false; game.sel = game.sel.filter((v) => v !== u); updateSel(); }
-      else setSelection([u], e.shiftKey);
+      else { setSelection([u], e.shiftKey); if (game.sel.length === 1) game.tf.single = true; }
     } else if (!e.shiftKey) setSelection([]);
     mouse.lastClick = now; mouse.lastType = u ? u.type : null;
   });
@@ -226,7 +230,7 @@
     if (!game) return;
     e.preventDefault();
     const w = mmWorld(e);
-    if (e.button === 0) { mmDrag = true; centerOn(w.x, w.y); }
+    if (e.button === 0) { mmDrag = true; centerOn(w.x, w.y); game.tf.mini = w; }
     else if (e.button === 2) order(e.ctrlKey || e.metaKey ? 'amove' : 'move', w.x, w.y);
   });
   window.addEventListener('mousemove', (e) => { if (mmDrag && game) { const w = mmWorld(e); centerOn(w.x, w.y); } });
@@ -246,14 +250,14 @@
     if (e.ctrlKey || e.metaKey) return;
     const d = e.code.match(/^Digit([1-5])$/) || e.code.match(/^Numpad([1-5])$/);
     if (d) { summon(C.unitOrder[+d[1] - 1]); return; }
-    if (e.code === 'Space') { e.preventDefault(); const n = game.W.nests[0]; centerOn(n.x, n.y); return; }
+    if (e.code === 'Space') { e.preventDefault(); const n = game.W.nests[0]; centerOn(n.x, n.y); game.tf.space = true; return; }
     if (e.code.startsWith('Arrow')) e.preventDefault();
     if (DEBUG && e.code === 'KeyK') game.W.dirt[0] += 1000;
     if (DEBUG && e.code === 'F2') { e.preventDefault(); game.W.nests[1].hp = 1; }
   });
   window.addEventListener('keyup', (e) => (keys[e.code] = false));
 
-  function selectArmy() { setSelection(game.W.units.filter((u) => u.team === 0 && u.alive)); }
+  function selectArmy() { setSelection(game.W.units.filter((u) => u.team === 0 && u.alive)); game.tf.all = true; }
   $('btnAll').onclick = () => game && selectArmy();
   $('btnAmove').onclick = () => game && setMode(mode === 'amove' ? null : 'amove');
   $('btnStop').onclick = () => { if (game && game.sel.length) { game.W.command(game.sel, 'stop'); WS.sfx.select(); } };
@@ -293,7 +297,7 @@
     game.W.summon(0, k);
     WS.sfx.summon();
     WS.log('summon', { type: k, t: Math.round(game.W.time), dirt: Math.round(game.W.dirt[0]) });
-    if (save.tut === 2) advanceTut();
+    game.tf['sum_' + k] = true;
   }
   function updateSummonBar() {
     const W = game.W;
@@ -349,20 +353,65 @@
     box.appendChild(el);
     setTimeout(() => el.remove(), 2600);
   }
+  // ---------- First-time training battle ----------
+  const lerp = (a, b, t) => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+  const near = (W, p, r) => { const us = W.units.filter((u) => u.team === 0 && u.alive); return us.length ? us.filter((u) => Math.hypot(u.x - p.x, u.y - p.y) < r).length / us.length : 0; };
   const TUT = [
-    'Drag a box around your worms (left mouse) to select them.',
-    'Right-click the ground to move them.',
-    'Press 1 or click the Wriggler card below to summon more worms. Dirt refills over time.',
-    'Right-click an enemy or their nest to attack. Ctrl + right-click = attack-move. Capture the yellow Dirt Mound for more dirt!',
+    { title: 'Look around', text: 'Welcome to training! Move the mouse to the edge of the screen, or press W A S D, to move the camera.', done: (G) => Math.hypot(G.cam.x - G.tf.cam0.x, G.cam.y - G.tf.cam0.y) > 250 },
+    { title: 'Zoom', text: 'Scroll the mouse wheel to zoom in and out.', done: (G) => G.tf.zoom },
+    { title: 'Back home', text: 'Press Space to jump the camera back to your nest.', done: (G) => G.tf.space },
+    { title: 'Select', text: 'Hold the left mouse button and drag a box around your worms to select them.', done: (G) => G.tf.box && G.sel.length >= 2 },
+    { title: 'Select one', text: 'Left-click a single worm to select only that worm.', done: (G) => G.tf.single },
+    { title: 'Select a type', text: 'Double-click a worm to select every worm of that type on the screen.', done: (G) => G.tf.dbl },
+    { title: 'Select the army', text: 'Click "Select army" (or press Ctrl + A) to grab your whole army.', ui: 'btnAll', done: (G) => G.tf.all },
+    { title: 'Move', text: 'Right-click the ground to move. Lead your worms to the yellow flag.', flag: 'flag', done: (G) => near(G.W, G.pts.flag, 170) >= 0.6 },
+    { title: 'Summon', text: 'Need more worms? Press 1 or click the Wriggler card. Summoning costs dirt, and dirt refills by itself.', ui: 'card-wriggler', done: (G) => G.tf.sum_wriggler },
+    { title: 'Ranged worms', text: 'Press 2 for Spitters. They shoot from a distance and are the only worms that can hit flying bugs.', ui: 'card-spitter', done: (G) => G.tf.sum_spitter },
+    { title: 'Rally point', text: 'New worms walk to the rally point. Click "Rally point", then left-click the map near the flag.', ui: 'btnRally', flag: 'flag', done: (G) => G.tf.rally },
+    { title: 'Attack', text: 'Ants ahead! Select your army and right-click an ant to attack it. Squash them all.', enter: (G) => { const d = G.W.defs[1].worker; G.dummies = []; for (let k = 0; k < 8; k++) G.dummies.push(G.W.makeUnit(1, d, G.pts.ants.x + (Math.random() - 0.5) * 90, G.pts.ants.y + (Math.random() - 0.5) * 90)); G.markers.push({ x: G.pts.ants.x, y: G.pts.ants.y, t: 0, color: '#ff5a4a' }); }, done: (G) => G.dummies.every((u) => !u.alive) },
+    { title: 'Attack-move', text: 'Hold Ctrl and right-click (or click "Attack-move", then the map). Worms fight everything on the way. Attack-move to the Dirt Mound.', ui: 'btnAmove', flag: 'mound', done: (G) => G.tf.cmd_amove },
+    { title: 'Dirt Mound', text: 'Capture the Dirt Mound: keep worms inside its circle for 3 seconds. Every mound you hold gives more dirt per second.', flag: 'mound', done: (G) => G.W.mounds[0].owner === 0 },
+    { title: 'Minimap', text: 'Click the minimap (bottom left) to jump anywhere. Click near the red dot, the enemy nest.', ui: 'miniwrap', done: (G) => G.tf.mini && Math.hypot(G.tf.mini.x - G.W.nests[1].x, G.tf.mini.y - G.W.nests[1].y) < 900 },
+    { title: 'Win!', text: 'Last step: destroy the enemy nest! Select your army and right-click the nest. Its stingers hurt, so bring everyone.', done: () => false },
   ];
-  function advanceTut() { save.tut++; persist(); showTut(); }
-  function showTut() {
-    const h = $('hint');
-    if (!game || game.i !== 0 || save.tut >= TUT.length) { h.classList.add('hidden'); return; }
-    h.textContent = TUT[save.tut];
-    h.classList.remove('hidden');
-    game.tutT = 0;
+  function setupTutorial(W) {
+    const pn = W.nests[0], m = W.mounds[0];
+    for (const u of W.units.slice()) if (u.team === 1) W.kill(u);
+    const d = W.defs[0].wriggler;
+    for (let k = 0; k < 10; k++) W.makeUnit(0, d, W.rally.x + (Math.random() - 0.5) * 80, W.rally.y + (Math.random() - 0.5) * 80);
+    W.dirt[0] = 260;
+    W.nests[1].hp = W.nests[1].maxHp = 500;
+    W.events.length = 0;
+    game.pts = { flag: lerp(pn, m, 0.45), mound: { x: m.x, y: m.y } };
+    game.pts.ants = lerp(game.pts.flag, m, 0.5);
+    game.tf.cam0 = { x: game.cam.x, y: game.cam.y };
+    WS.log('tutorial_start', {});
+    setTut(0);
   }
+  function setTut(n) {
+    game.tut = n;
+    game.tf = { cam0: game.tf.cam0 }; // earlier clicks don't complete later steps
+    document.querySelectorAll('.pulse').forEach((e) => e.classList.remove('pulse'));
+    const st = TUT[n];
+    $('tutStep').textContent = 'Training ' + (n + 1) + '/' + TUT.length + ' · ' + st.title;
+    $('tutText').textContent = st.text;
+    $('tutbox').classList.remove('hidden');
+    $('tutbox').classList.remove('done'); void $('tutbox').offsetWidth; $('tutbox').classList.add('done');
+    if (st.ui) { const el = st.ui.startsWith('card-') ? cards[st.ui.slice(5)].el : $(st.ui); el.classList.add('pulse'); }
+    game.flag = st.flag ? game.pts[st.flag] : null;
+    if (st.enter) st.enter(game);
+    if (n === 0) game.tf.cam0 = { x: game.cam.x, y: game.cam.y };
+  }
+  function updateTutorial() {
+    if (!game.tutorial || game.ended || game.tut < 0) return;
+    if (TUT[game.tut].done(game)) {
+      WS.sfx.mound(true);
+      WS.log('tutorial_step', { step: game.tut + 1, t: Math.round(game.W.time) });
+      if (game.tut + 1 < TUT.length) setTut(game.tut + 1);
+    }
+  }
+  function startTutorial() { startLevel(0, true); }
+  $('tutSkip').onclick = () => { if (!game) return; WS.log('tutorial_skip', { step: game.tut + 1 }); save.tutDone = true; persist(); quitGame(); showBrief(0); };
 
   function handleEvents() {
     const W = game.W;
@@ -408,20 +457,21 @@
   function togglePause() {
     game.paused = !game.paused;
     $('screen-pause').classList.toggle('hidden', !game.paused);
-    if (!game.paused) $('screen-how').classList.add('hidden');
   }
   $('btnResume').onclick = togglePause;
-  $('btnRestart').onclick = () => { const i = game.i; quitGame(); startLevel(i); showTut(); };
+  $('btnRestart').onclick = () => { const t = game.tutorial, i = game.i; quitGame(); t ? startTutorial() : startLevel(i); };
   $('btnQuit').onclick = () => { WS.log('quit', { level: game.i + 1, t: Math.round(game.W.time) }); quitGame(); showLevels(); };
-  $('btnPauseHow').onclick = () => show('screen-how');
-  function quitGame() { game = null; $('hud').classList.add('hidden'); $('hint').classList.add('hidden'); hideAll(); }
+  function quitGame() { game = null; $('hud').classList.add('hidden'); $('tutbox').classList.add('hidden'); document.querySelectorAll('.pulse').forEach((e) => e.classList.remove('pulse')); hideAll(); }
 
   function endLevel(result) {
     if (game.ended) return;
     game.ended = true;
-    $('hint').classList.add('hidden');
     const W = game.W, L = W.L, i = game.i;
     const win = result === 'win';
+    document.querySelectorAll('.pulse').forEach((e) => e.classList.remove('pulse'));
+    $('tutbox').classList.add('hidden');
+    if (game.tutorial) { endTutorial(win); return; }
+    for (const id of ['resStars', 'resStarRules', 'resStats', 'resRetry', 'resColony']) $(id).classList.remove('hidden');
     const nestPct = W.nests[0].hp / W.nests[0].maxHp;
     const rules = [
       ['Destroy the enemy nest', win],
@@ -459,22 +509,43 @@
       u.innerHTML = msgs.join('<br>');
       u.classList.toggle('hidden', !msgs.length);
       $('resNext').classList.toggle('hidden', !(win && i + 1 < C.levels.length));
+      $('resNext').textContent = 'Next level';
       $('resNext').onclick = () => { quitGame(); showBrief(i + 1); };
-      $('resRetry').onclick = () => { quitGame(); startLevel(i); showTut(); };
+      $('resRetry').onclick = () => { quitGame(); startLevel(i); };
       $('resColony').onclick = () => { quitGame(); showColony(); };
       $('resLevels').onclick = () => { quitGame(); showLevels(); };
       show('screen-results');
     }, 1200);
   }
 
+  function endTutorial(win) {
+    if (win) { save.tutDone = true; persist(); WS.sfx.win(); } else WS.sfx.lose();
+    WS.log('tutorial_end', { result: win ? 'win' : 'lose', t: Math.round(game.W.time) });
+    WS.flushLog();
+    setTimeout(() => {
+      if (!game) return;
+      $('resTitle').textContent = win ? 'Training complete!' : 'Your nest fell. Try the last step again!';
+      for (const id of ['resStars', 'resStarRules', 'resStats', 'resColony']) $(id).classList.add('hidden');
+      $('resRetry').classList.toggle('hidden', win);
+      const u = $('resUnlock');
+      u.innerHTML = win ? 'You know every move. The Anthill is waiting.' : 'Tip: summon more worms before you attack the nest.';
+      u.classList.remove('hidden');
+      $('resNext').classList.toggle('hidden', !win);
+      $('resNext').textContent = 'Start Level 1';
+      $('resNext').onclick = () => { quitGame(); showBrief(0); };
+      $('resRetry').onclick = () => { quitGame(); startTutorial(); };
+      $('resLevels').onclick = () => { quitGame(); showLevels(); };
+      show('screen-results');
+    }, 1200);
+  }
+
   // ---------- Screens ----------
-  const screens = ['screen-title', 'screen-levels', 'screen-brief', 'screen-how', 'screen-colony', 'screen-settings', 'screen-pause', 'screen-results'];
+  const screens = ['screen-title', 'screen-levels', 'screen-brief', 'screen-colony', 'screen-settings', 'screen-pause', 'screen-results'];
   let backTo = 'screen-title';
   function hideAll() { for (const s of screens) $(s).classList.add('hidden'); }
-  function show(id) { if (id !== 'screen-how' && id !== 'screen-pause') hideAll(); $(id).classList.remove('hidden'); }
+  function show(id) { if (id !== 'screen-pause') hideAll(); $(id).classList.remove('hidden'); }
   document.querySelectorAll('.back').forEach((b) => (b.onclick = () => {
     const s = b.closest('.screen').id;
-    if (s === 'screen-how') { $('screen-how').classList.add('hidden'); if (pendingStart !== null) { const i = pendingStart; pendingStart = null; startLevel(i); showTut(); } return; }
     if (s === 'screen-brief') return showLevels();
     if (s === 'screen-colony' && backTo === 'screen-levels') return showLevels();
     showTitle();
@@ -508,7 +579,6 @@
     show('screen-levels');
   }
 
-  let pendingStart = null;
   function showBrief(i) {
     const L = C.levels[i], info = WS.factionInfo(L.faction), roster = WS.enemyRoster(L.faction);
     $('briefTitle').textContent = 'Level ' + (i + 1) + ' · ' + info.world + (L.boss ? ' · Boss' : '');
@@ -533,8 +603,7 @@
     if (L.ambush) facts.push('Watch out: spiders hide in ambush');
     $('briefFacts').innerHTML = facts.map((f) => '<li>' + f + '</li>').join('');
     $('briefStart').onclick = () => {
-      if (!save.seenHow) { save.seenHow = true; persist(); pendingStart = i; hideAll(); show('screen-how'); return; }
-      startLevel(i); showTut();
+      startLevel(i);
     };
     show('screen-brief');
   }
@@ -583,9 +652,9 @@
     save = fresh(); persist(); $('btnReset').textContent = 'Reset all progress'; showTitle();
   };
 
-  $('btnPlay').onclick = () => { WS.sfx.unlock(); WS.sfx.setVolume(save.settings.volume); backTo = 'screen-title'; showLevels(); };
+  $('btnPlay').onclick = () => { WS.sfx.unlock(); WS.sfx.setVolume(save.settings.volume); backTo = 'screen-title'; save.tutDone ? showLevels() : startTutorial(); };
+  $('btnTutorial').onclick = () => { WS.sfx.unlock(); startTutorial(); };
   $('btnColony').onclick = () => { backTo = 'screen-title'; showColony(); };
-  $('btnHow').onclick = () => show('screen-how');
   $('btnSettings').onclick = showSettings;
   $('btnExport').onclick = () => WS.exportLog();
   $('ver').textContent = C.version;
@@ -615,10 +684,10 @@
         if (!mode) cv.style.cursor = game.hover && game.hover.team === 1 && game.sel.length ? 'crosshair' : 'default';
         for (const m of game.markers) m.t += dt;
         game.markers = game.markers.filter((m) => m.t < 0.6);
-        WS.drawWorld(g, W, game.cam, view, game.paused ? 1 : game.acc / STEP, ts / 1000, { ground: game.ground, markers: game.markers, box: game.box, hover: game.hover, debug: DEBUG, showRally: game.showRally || mode === 'rally' });
+        WS.drawWorld(g, W, game.cam, view, game.paused ? 1 : game.acc / STEP, ts / 1000, { ground: game.ground, flag: game.flag, markers: game.markers, box: game.box, hover: game.hover, debug: DEBUG, showRally: game.showRally || mode === 'rally' });
         WS.drawMinimap(mm.getContext('2d'), W, game.miniBg, game.cam, view);
         updateHud();
-        if (save.tut === 3 && game.i === 0) { game.tutT += dt; if (game.tutT > 20) advanceTut(); }
+        updateTutorial();
         fpsAcc += dt; fpsN++;
         if (fpsAcc >= 0.5) { game.fps = fpsN / fpsAcc; fpsAcc = 0; fpsN = 0; }
         if (DEBUG && (dbgT += dt) > 0.25) {
@@ -635,9 +704,10 @@
   if (DEBUG) $('debug').classList.remove('hidden');
   $('btnMute').style.opacity = save.settings.muted ? 0.4 : 1;
   WS.log('session_start', { version: C.version, stars: totalStars(), w: view.w, h: view.h });
-  if (STRESS) { save.seenHow = true; startLevel(8); }
-  else if (params.has('level')) { startLevel(Math.max(0, Math.min(C.levels.length - 1, +params.get('level') - 1))); showTut(); }
+  if (STRESS) startLevel(8);
+  else if (params.has('tutorial')) startTutorial();
+  else if (params.has('level')) startLevel(Math.max(0, Math.min(C.levels.length - 1, +params.get('level') - 1)));
   else showTitle();
   requestAnimationFrame(frame);
-  WS._debug = { get game() { return game; }, save: () => save, startLevel, showLevels, showColony, view };
+  WS._debug = { get game() { return game; }, save: () => save, startLevel, startTutorial, showLevels, showColony, view };
 })();

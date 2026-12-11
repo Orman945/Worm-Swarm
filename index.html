@@ -27,7 +27,7 @@
         <button id="btnPause" title="Pause (Esc)">❚❚</button>
       </div>
     </div>
-    <div id="hint" class="hidden"></div>
+    <div id="tutbox" class="panel hidden"><div class="tuthead"><span id="tutStep"></span><button id="tutSkip" class="link">Skip training</button></div><div id="tutText"></div></div>
     <div id="alerts"></div>
     <div id="miniwrap" class="panel"><canvas id="minimap" width="260" height="174"></canvas></div>
     <div id="summonbar"></div>
@@ -50,7 +50,6 @@
       <div class="menu">
         <button id="btnPlay" class="big">Play</button>
         <button id="btnColony">Colony <small id="ptsBadge"></small></button>
-        <button id="btnHow">How to play</button>
         <button id="btnSettings">Settings</button>
       </div>
       <div class="foot"><span>OYO Studios · v<span id="ver"></span></span><button id="btnExport" class="link">Export playtest log</button></div>
@@ -74,21 +73,6 @@
     </div>
   </div>
 
-  <div id="screen-how" class="screen hidden dim">
-    <div class="sheet">
-      <h2>How to play</h2>
-      <div class="how">
-        <div><b>Left-drag</b> a box to select worms. Click one worm to select it, double-click to select all of that type. <b>Shift</b> adds to the selection.</div>
-        <div><b>Right-click</b> the ground to move. <b>Right-click an enemy</b> or their nest to attack it.</div>
-        <div><b>Ctrl + right-click</b> (or the Attack-move button) to move and fight everything on the way.</div>
-        <div><b>1–5</b> or the cards at the bottom summon worms. Each costs dirt. Dirt flows in by itself, faster for every <b>Dirt Mound</b> you hold.</div>
-        <div>Move the camera with the <b>mouse at the screen edge</b>, <b>WASD / arrows</b>, the <b>mouse wheel</b> to zoom, or click the <b>minimap</b>. Space jumps to your nest.</div>
-        <div><b>Destroy the enemy nest</b> to win. Win fast and keep your nest healthy for 3 stars. Stars unlock new worms and Colony upgrades.</div>
-      </div>
-      <div class="row"><button class="back big">Got it</button></div>
-    </div>
-  </div>
-
   <div id="screen-colony" class="screen hidden">
     <div class="sheet wide">
       <div class="sheet-head"><h2>Colony</h2><div class="stars-total" id="colonyPts"></div><button class="back">Back</button></div>
@@ -105,6 +89,7 @@
       <h2>Settings</h2>
       <label class="set">Volume <input type="range" id="setVol" min="0" max="1" step="0.05"></label>
       <label class="set"><input type="checkbox" id="setEdge"> Move the camera when the mouse touches the screen edge</label>
+      <div class="row"><button id="btnTutorial">Replay training</button></div>
       <div class="row"><button id="btnReset" class="danger">Reset all progress</button><button class="back big">Done</button></div>
     </div>
   </div>
@@ -115,7 +100,6 @@
       <div class="menu">
         <button id="btnResume" class="big">Resume</button>
         <button id="btnRestart">Restart level</button>
-        <button id="btnPauseHow">How to play</button>
         <button id="btnQuit">Quit to levels</button>
       </div>
     </div>
